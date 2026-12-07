@@ -12,10 +12,26 @@ Silo support and custom link formatting are deferred to 0.2.x.
 Install locally via packages.el using a local-repo recipe.
 * Behavior
 Live word completion (minimum 3 characters), [[ notes, [! graphics, [& documents.
-Source filename extension determines eligibility and link syntax. Unsaved buffers are excluded.
+Completion is available in existing Org, Markdown (=.md=), and plain-text (=.txt=) files, including files with unsaved edits. New files become eligible after their first save. The source filename extension determines link syntax; unsupported extensions and buffers without a file are excluded.
 Ranking: exact title, title prefix, exact keyword, partial keyword, partial title.
+For notes, completion and inserted link text use the title in the file's front matter, preserving its capitalization and punctuation. Files without a front-matter title fall back to a readable filename title.
 Optional denote-data requires a user-supplied denote-corfu-data-provider function; native adapter pending.
-* Tests
-emacs -Q --batch -L /path/to/denote -L . -l test/denote-corfu-test.el -f ert-run-tests-batch-and-exit
+The Info manual's "How it works" chapter explains the CAPF, candidate discovery, ranking, caches, and link insertion. Function and option docstrings are available through =describe-function= and =describe-variable=.
+* Development
+Requires Emacs 29.1+, Denote 3.0+, and =make=. Corfu is optional.
+
+#+begin_src sh
+make check
+#+end_src
+
+By default, the Makefile looks for Denote in =~/.config/emacs/straight/repos/denote=.
+For another installation, set =DENOTE_DIR= to the directory containing =denote.el=:
+
+#+begin_src sh
+make check DENOTE_DIR=/path/to/denote
+#+end_src
+
+=make test= runs ERT; =make compile= byte-compiles the package with warnings treated as errors. See =AGENTS.md= for contributor guidance.
+The GitHub Actions workflow runs these checks with a fresh Denote checkout. The Info manual source is =doc/denote-corfu.texi=; build it with =makeinfo --no-split -o doc/denote-corfu.info doc/denote-corfu.texi=.
 * Limitations
-Not executed under Emacs. CAPF/Corfu interaction, upstream APIs, link syntax and rename navigation require real integration tests. Filename cache defaults to 15 seconds; M-x denote-corfu-refresh clears it.
+The automated tests run under batch Emacs. Interactive CAPF/Corfu behavior and link navigation after target renaming still require real-session tests. File and title caches default to 15 seconds; M-x denote-corfu-refresh clears them.

@@ -1,0 +1,17 @@
+name: ERT and byte compilation
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emacs
+        run: sudo apt-get update && sudo apt-get install -y emacs-nox make
+      - name: Fetch Denote
+        run: git clone --depth 1 https://github.com/protesilaos/denote.git /tmp/denote
+      - name: Run ERT and byte compilation
+        run: make check DENOTE_DIR=/tmp/denote

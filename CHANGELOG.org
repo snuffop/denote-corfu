@@ -1,0 +1,13 @@
+#+title: Denote-Corfu Change Log
+
+* Unreleased (v0.1.3 development)
+
+- Completion eligibility follows the existing source file and Denote-supported extension, including modified buffers and newly saved files.
+- Link formatting uses Denote's native formatter for Org, Markdown, and text source files.
+- Note titles use front matter when present and fall back to the Denote filename title.
+- Expanded batch ERT coverage for file lifecycle, ranking, and link formatting.
+- Added docstrings for all functions and options, plus an Info manual chapter explaining the completion pipeline.
+
+* v0.1.2
+
+- Initial single-directory Denote completion baseline.

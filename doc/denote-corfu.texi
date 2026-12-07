@@ -1,0 +1,145 @@
+\input texinfo
+@setfilename denote-corfu.info
+@settitle Denote-Corfu Manual
+@documentencoding UTF-8
+
+@copying
+Copyright @copyright{} 2026 Denote-Corfu contributors.
+Permission is granted to copy, distribute and/or modify this document
+under the terms of the GNU General Public License, version 3 or later.
+@end copying
+
+@dircategory Emacs
+@direntry
+* Denote-Corfu: (denote-corfu).  Denote note-link completion at point.
+@end direntry
+
+@titlepage
+@title Denote-Corfu Manual
+@subtitle Development version 0.1.3
+@end titlepage
+
+@node Top
+@top Denote-Corfu
+
+Denote-Corfu provides note-link completion through Emacs completion at
+point.  Denote is required.  Corfu is an optional completion frontend.
+
+@menu
+* Setup::
+* Completion::
+* How it works::
+* Customization::
+* Limitations::
+@end menu
+
+@node Setup
+@chapter Setup
+
+Install Denote and Denote-Corfu, then enable @code{denote-corfu-mode}
+in buffers where you want completion.  For example:
+
+@example
+(add-hook 'org-mode-hook #'denote-corfu-mode)
+(add-hook 'markdown-mode-hook #'denote-corfu-mode)
+(add-hook 'text-mode-hook #'denote-corfu-mode)
+@end example
+
+The mode adds @code{denote-corfu-capf} to the buffer-local
+@code{completion-at-point-functions}.  Completion works in existing
+files with Denote-supported source extensions.  A new file becomes
+eligible after it is saved for the first time.
+
+@node Completion
+@chapter Completion
+
+Type at least three word characters for live note suggestions.  Type
+@samp{[[} for note links, @samp{[!} for graphics, or @samp{[&} for
+documents.  The accepted completion inserts a Denote identifier link
+using the source file's link syntax.
+
+Matching includes titles and Denote filename keywords, ignoring case.
+Candidates are ranked by exact title, title prefix, exact keyword,
+partial keyword, then partial title.  Completion annotations show
+the target extension and keywords.
+
+@node How it works
+@chapter How it works
+
+@code{denote-corfu-mode} installs @code{denote-corfu-capf} in the
+current buffer.  The CAPF checks @code{buffer-file-name}, file
+existence, and Denote's source file type on each invocation.  This
+allows completion to begin after a first save or Save As operation,
+including when the buffer has further unsaved edits.
+
+The CAPF first locates an explicit trigger or a live word at point.
+It reads candidate files from the default Denote directory and
+classifies each target as a note, graphic, or document.  It then
+obtains display titles and filename keywords, filters by target
+kind, and assigns the five matching priorities described above.
+The completion table retains that order for frontends such as Corfu.
+On acceptance, Denote's native formatter creates the identifier link
+for the source file type.
+
+@table @code
+@item denote-corfu--context
+Find the query bounds, target kind, and explicit trigger at point.
+@item denote-corfu--source-type
+Check source eligibility and ask Denote for its file type.
+@item denote-corfu--files
+Read or reuse the cached file list for the default Denote directory.
+@item denote-corfu--title
+Read or reuse a display title from the optional provider, front matter,
+or filename.
+@item denote-corfu--keywords
+Extract keywords from a Denote filename without optional packages.
+@item denote-corfu--rank
+Assign one of the five case-insensitive match priorities.
+@item denote-corfu--link
+Format the accepted target as a native Denote link.
+@end table
+
+The file list and title caches expire after
+@code{denote-corfu-cache-seconds}.  @code{denote-corfu-refresh}
+clears them immediately when files change outside Emacs.
+
+@node Customization
+@chapter Customization
+
+@defopt denote-corfu-minimum-length
+Minimum number of characters for live completion.  The default is 3.
+@end defopt
+
+@defopt denote-corfu-live
+Whether ordinary typing offers note completion.
+@end defopt
+
+@defopt denote-corfu-triggers
+Association list of explicit note, graphic, and document triggers.
+@end defopt
+
+@defopt denote-corfu-cache-seconds
+Lifetime in seconds of the file and title caches.  The default is 15.
+@end defopt
+
+@defopt denote-corfu-use-denote-data
+Enable an optional metadata provider.  A native denote-data adapter is
+not implemented in the current development version.
+@end defopt
+
+@defopt denote-corfu-data-provider
+Optional function called with a file path and returning a title or nil.
+@end defopt
+
+@deffn Command denote-corfu-refresh
+Clear cached file lists and titles immediately.
+@end deffn
+
+@node Limitations
+@chapter Limitations
+
+The current development series supports one Denote directory.  Interactive
+Corfu behavior and navigation after target renaming still need real-session
+validation before release.
+
+@bye
