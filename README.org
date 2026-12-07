@@ -1,0 +1,21 @@
+#+title: Denote-Corfu 0.1.2
+Development prototype for single-directory Denote completion via CAPF.
+Silo support and custom link formatting are deferred to 0.2.x.
+
+* Doom
+#+begin_src emacs-lisp
+(use-package! denote-corfu
+  :after denote
+  :init (setq denote-corfu-use-denote-data nil)
+  :hook ((org-mode markdown-mode text-mode) . denote-corfu-mode))
+#+end_src
+Install locally via packages.el using a local-repo recipe.
+* Behavior
+Live word completion (minimum 3 characters), [[ notes, [! graphics, [& documents.
+Source filename extension determines eligibility and link syntax. Unsaved buffers are excluded.
+Ranking: exact title, title prefix, exact keyword, partial keyword, partial title.
+Optional denote-data requires a user-supplied denote-corfu-data-provider function; native adapter pending.
+* Tests
+emacs -Q --batch -L /path/to/denote -L . -l test/denote-corfu-test.el -f ert-run-tests-batch-and-exit
+* Limitations
+Not executed under Emacs. CAPF/Corfu interaction, upstream APIs, link syntax and rename navigation require real integration tests. Filename cache defaults to 15 seconds; M-x denote-corfu-refresh clears it.

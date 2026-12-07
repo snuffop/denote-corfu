@@ -1,0 +1,137 @@
+;;; denote-corfu.el --- Denote title completion -*- lexical-binding: t; -*-
+;; Version: 0.1.2
+;; Package-Requires: ((emacs "29.1") (denote "3.0"))
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; Commentary:
+;; Native CAPF for Denote notes and attachments. Corfu is optional.
+;;; Code:
+(require 'cl-lib)
+(require 'subr-x)
+(require 'denote)
+(defgroup denote-corfu nil "Denote completion." :group 'denote)
+(defcustom denote-corfu-minimum-length 3 "Minimum live query length." :type 'integer)
+(defcustom denote-corfu-triggers '((note . "[[") (graphic . "[!") (document . "[&")) "Explicit triggers." :type '(alist :key-type symbol :value-type string))
+(defcustom denote-corfu-live t "Enable implicit completion." :type 'boolean)
+(defcustom denote-corfu-use-denote-data nil "Enable optional metadata provider." :type 'boolean)
+(defcustom denote-corfu-data-provider nil "Optional function accepting a file and returning its metadata title, or nil." :type '(choice (const nil) function))
+(defcustom denote-corfu-cache-seconds 15 "Lifetime of filename cache." :type 'number)
+(defvar denote-corfu--cache (make-hash-table :test 'equal))
+(defun denote-corfu-refresh () "Clear the filename cache." (interactive) (clrhash denote-corfu--cache))
+(defun denote-corfu--directory (dir) (file-name-as-directory (expand-file-name dir)))
+(defun denote-corfu--directories ()
+  (list (denote-corfu--directory (denote-directory))))
+(defun denote-corfu--data-p (_dir) denote-corfu-use-denote-data)
+(defun denote-corfu--files (dir)
+  (let ((entry (gethash dir denote-corfu--cache)))
+    (if (and entry (< (- (float-time) (car entry)) denote-corfu-cache-seconds)) (cdr entry)
+      (let ((files (when (file-directory-p dir)
+                     (let ((denote-directory dir)) (denote-directory-files)))))
+        (puthash dir (cons (float-time) files) denote-corfu--cache) files))))
+(defun denote-corfu--kind (file)
+  (let ((ext (downcase (or (file-name-extension file) ""))))
+    (cond ((member ext '("org" "md" "markdown" "txt")) 'note)
+          ((member ext '("png" "jpg" "jpeg" "gif" "svg" "webp" "tiff" "bmp")) 'graphic)
+          (t 'document))))
+(defun denote-corfu--title (file dir)
+  (or (when (and (denote-corfu--data-p dir) denote-corfu-data-provider)
+        (funcall denote-corfu-data-provider file))
+      (when-let* ((title (denote-retrieve-filename-title file)))
+        (replace-regexp-in-string "-" " " title))
+      (file-name-base file)))
+(defun denote-corfu--context ()
+  (let ((end (point)) (case-fold-search nil))
+    (or (save-excursion
+          (let ((line (line-beginning-position)) found)
+            (dolist (trigger denote-corfu-triggers)
+              (goto-char end)
+              (when (re-search-backward (concat (regexp-quote (cdr trigger)) "[^][\n]*\\=") line t)
+                (let ((start (point)))
+                  (when (or (null found) (> start (car found)))
+                    (setq found (list start end (car trigger) (cdr trigger))))))) found))
+        (when denote-corfu-live
+          (save-excursion
+            (skip-syntax-backward "w_")
+            (when (>= (- end (point)) denote-corfu-minimum-length)
+              (list (point) end 'note "")))))))
+(defun denote-corfu--source-type ()
+  (when buffer-file-name
+    (pcase (downcase (or (file-name-extension buffer-file-name) ""))
+      ("org" 'org)
+      ((or "md" "markdown") 'markdown)
+      ("txt" 'text))))
+(defun denote-corfu--keywords (file)
+  (let ((keywords (denote-retrieve-filename-keywords file)))
+    (if (stringp keywords) (split-string keywords "_" t) keywords)))
+(defun denote-corfu--rank (query title keywords)
+  (let ((q (downcase query)) (title (downcase title))
+        (tags (mapcar #'downcase keywords)))
+    (cond ((string-empty-p q) 5)
+          ((equal q title) 1)
+          ((string-prefix-p q title) 2)
+          ((member q tags) 3)
+          ((cl-some (lambda (tag) (string-search q tag)) tags) 4)
+          ((string-search q title) 5))))
+(defun denote-corfu--link (file title kind)
+  (let ((id (denote-retrieve-filename-identifier file)))
+    (pcase (denote-corfu--source-type)
+      ('org (if (eq kind 'graphic) (format "[[denote:%s]]" id)
+              (format "[[denote:%s][%s]]" id title)))
+      ('markdown (format "%s[%s](denote:%s)" (if (eq kind 'graphic) "!" "") title id))
+      ('text (format "denote:%s" id)))))
+(defun denote-corfu-capf ()
+  "Complete titles and keywords, inserting links on acceptance."
+  (when (denote-corfu--source-type)
+    (when-let* ((ctx (denote-corfu--context)))
+      (pcase-let ((`(,beg ,end ,kind ,prefix) ctx))
+        (let ((entries (make-hash-table :test 'equal)) candidates
+              (query (string-trim (buffer-substring-no-properties (+ beg (length prefix)) end))))
+          (dolist (dir (denote-corfu--directories))
+            (dolist (file (denote-corfu--files dir))
+              (when (and (eq kind (denote-corfu--kind file))
+                         (denote-retrieve-filename-identifier file))
+                (let* ((title (denote-corfu--title file dir))
+                       (tags (denote-corfu--keywords file))
+                       (rank (denote-corfu--rank query title tags))
+                       (candidate (concat prefix title " · " (denote-retrieve-filename-identifier file))))
+                  (when (and rank (not (gethash candidate entries)))
+                    (puthash candidate (list file title tags rank) entries)
+                    (push candidate candidates))))))
+          (setq candidates
+                (sort candidates (lambda (a b)
+                  (let ((ra (nth 3 (gethash a entries))) (rb (nth 3 (gethash b entries))))
+                    (if (= ra rb) (string-lessp (downcase a) (downcase b)) (< ra rb))))))
+          (when candidates
+            (let ((start (copy-marker beg)))
+              (list beg end
+                    (lambda (str pred action)
+                      (if (eq action 'metadata)
+                          '(metadata (display-sort-function . identity) (cycle-sort-function . identity))
+                        ;; Match against the captured query, including keyword-only hits.
+                        (cond ((eq action t) (all-completions "" candidates pred))
+                              ((eq action 'lambda) (test-completion str candidates pred))
+                              (t (if (member str candidates) t str)))))
+                    :exclusive 'no
+                    :annotation-function
+                    (lambda (candidate)
+                      (let ((entry (gethash candidate entries)))
+                        (format "  [%s] %s" (file-name-extension (car entry))
+                                (string-join (nth 2 entry) ", "))))
+                    :exit-function
+                    (lambda (candidate status)
+                      (when (memq status '(finished exact))
+                        (when-let* ((entry (gethash candidate entries))
+                                    (link (denote-corfu--link (car entry) (cadr entry) kind)))
+                          (delete-region start (point)) (insert link))))))))))))
+;;;###autoload
+(define-minor-mode denote-corfu-mode "Enable Denote CAPF in this buffer."
+  :lighter " DCo"
+  (if denote-corfu-mode
+      (progn
+        (when denote-corfu-use-denote-data
+          (unless (require 'denote-data nil t)
+            (display-warning 'denote-corfu "denote-data unavailable; using filenames")))
+        (add-hook 'completion-at-point-functions #'denote-corfu-capf nil t))
+    (remove-hook 'completion-at-point-functions #'denote-corfu-capf t)))
+(with-eval-after-load 'denote-data (denote-corfu-refresh))
+(provide 'denote-corfu)
+;;; denote-corfu.el ends here
